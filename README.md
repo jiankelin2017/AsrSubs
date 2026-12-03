@@ -42,7 +42,7 @@ AsrSubs 是一个 DaVinci Resolve 的 Fusion 脚本插件：选中时间线 → 
 
 ## 安装（普通用户）
 
-1. 到 [Releases](../../releases) 下载最新的 `AsrSubs-Setup-<版本>.exe`（即安装器，本地构建产物名为 `AsrSubs安装器.exe`）；
+1. 到 [Releases](https://github.com/jiankelin2017/AsrSubs/releases) 下载最新的 `AsrSubs-Setup-<版本>.exe`（即安装器，本地构建产物名为 `AsrSubs安装器.exe`）；
 2. 双击运行 → 选安装位置 → 下一步；
 3. 安装器自动下载运行环境与模型（3.4~6 GB，取决于 CPU / GPU 版本）；
 4. 装完自动拉起部署向导；完成后在 Resolve 里 `工作区 → 脚本 → AsrSubs → AsrSubs` 打开。
