@@ -1,135 +1,140 @@
+# AsrSubs
+
+**在 DaVinci Resolve 里离线生成字幕，并原地挂到当前时间线 —— 音频不出本机。**
+
+基于 Qwen3-ASR-0.6B 与 Qwen3-ForcedAligner-0.6B（词级强制对齐），全程本机推理，
+不开任何网络端口，不上传任何素材。
+
+![AsrSubs 界面](docs/design/assets/ui-2.0.3.png)
+
+当前版本：**2.0.5**
+
 ---
-title: AsrSubs 项目概览
-type: README
-status: Active
-version: 1.2.5
-last_update: 2026-11-06
-applies_to: AsrSubs 1.2.5（01_源码/version.txt）
-maintainer: Jian
-supersedes: 03_文档\archive\archive-readme-merged-20261101.md（发布流程部分，已迁入 03_文档\guides\guide-release.md）
-superseded_by: —
----
 
-# AsrSubs — DaVinci Resolve 离线字幕插件
+## 这是什么
 
-## 一句话摘要
+AsrSubs 是一个 DaVinci Resolve 的 Fusion 脚本插件：选中时间线 → 点「开始生成」→
+音频被抽取到本地 → 离线识别出带时间码的字幕 → 点「适配字幕」把字幕挂到**当前时间线**
+的字幕轨上。原视频、原音频轨不动，绝不新建时间线。
 
-在 DaVinci Resolve 里把时间线音频识别成字幕并挂到**当前时间线**，全程本机离线推理，音频不出机器。
+程序形态是 **Fusion Lua 单文件界面 + 常驻 Python 子进程**，两者靠 `engine\rt\` 下的
+文件通信，不监听端口。
 
-## 当前有效结论
+## 主要能力
 
-| 项 | 结论 | 依据 |
-|---|---|---|
-| 当前版本 | **1.2.5** | `01_源码\version.txt`（唯一来源） |
-| 版本注入点 | `AsrSubs.lua` / `AsrSubs.iss` / `installer.py` / `qwen_version.py` / `03_文档\使用说明.txt`，共 5 处，由 `sync_version.py` 注入 | `tools\sync_version.py`；本次 `--check` 实测五处一致 |
-| 识别模型 | `Qwen3-ASR-0.6B-hf` + `Qwen3-ForcedAligner-0.6B`（词级强制对齐） | `01_源码\models.txt`、项目说明 |
-| 程序形态 | Fusion **Lua 单文件 UI** + 常驻 **Python 子进程**；进程间靠 `engine\rt\` 下的文件通信，**不开任何网络端口** | `03_文档\archive\archive-dev-doc-20261105.md` §2、§5（归档件） |
-| 架构红线 | **只在当前时间线原地落轨，绝不新建时间线**；R3（`timeline.Export` 导 SRT）已放弃 | `03_文档\adr\adr-0001-in-place-timeline.md` / `adr-0002-abandon-r3-export.md` |
-| 源码形态 | 单文件制，`01_源码\AsrSubs.lua` 就是唯一源码；`tools\build_lua.py` 已退化为只读体检器，不生成文件 | `tools\build_lua.py` 文件头 |
-| 文档唯一入口 | `03_文档\INDEX.md` | 本次治理新建 |
-
-> **部署状态（2026-11-06，第 8 批复测）**：v1.2.1 的 `AsrSubs.lua` 已部署到两处（Resolve 菜单与 `D:\AsrSubs/engine`），四份 MD5 一致（`2e1e5908…`）；engine 的 Python 全套已同步到 1.2.1（`version.txt` / `qwen_version.py` 均为 1.2.1）。`verify_all.py` **18 项全部通过（含 1 项跳过）**，`sync_dev.py` 只读巡检显示「engine 与 01_源码 规范文件集完全一致」。详见 `03_文档\reference\reference-tests.md`。
->
-> ⚠ **边界（仍成立）**：验收的「部署一致」只比 `.lua` 与 `paths.json`，**不比 engine 的 `.py`** —— engine 已同步这件事须另跑 `sync_dev.py` 只读巡检确认，不能仅凭验收全绿推断。安装包**已做静默装 / 卸闭环验证**（2026-11-06 08:29，临时目录，装 2.6 秒 / 卸 1.6 秒均退出码 0，`D:\AsrSubs` 与 Resolve 脚本目录零改动），但**下载部署与覆盖升级未测**；真机验证进展见 `\03_文档\reference\reference-tests.md`：①「有片段」、②-1、③ 目标分支、渲染后页面还原均已实测通过，① 的空时间线 / 仅字幕轨两场景、A / B 场景与 ② 的 2–4 步仍待实测。
-
-> ✅ **NOTICE.md 已修（第 5 批改第 2 条，第 6 批改第 1 条）**：第 2 条「空时间线兜底」按 `land_subtitle.py:30–45` 与 `adr-0001` 改写为「对齐校验与失败处理（原地路径内）」；第 1 条按 `land_subtitle.py:1004–1009` / `:21–25` 改写为「禁用全部字幕轨 → 播放头钉到时间线起点 → `AppendToTimeline` 只传 `{mediaPoolItem}`」，并删掉与当前实现不符的「占位 cue 定位原点」「还原字幕轨」表述。标题括注「自研双策略」→「自研」。**2026-11-06 第 7 批复核**：按官方 `README.md:595–602` / `pyi:124–135` 改正第 23–24 行，把「不能传 `startFrame/endFrame/mediaType`」由「官方 API 禁令」纠正为「本项目对字幕媒体项的实测约束」，并清掉开头「占位 cue」残留
-
-## 文档怎么找
-
-`03_文档\INDEX.md` 是唯一总表，逐篇标注路径、状态与「文件是否已存在」。请按 INDEX 的实存标记找资料，不要凭旧文档名猜路径。
-
-**治理进度**：第 1–8 批已完成（骨架 / 概览 / CHANGELOG → 开发文档拆分 → 安装发布资料迁移 → 归档与清理 → NOTICE 修订 + 菜单脚本部署 → engine 同步 + NOTICE 第 1 条 + 防腐化机制 → NOTICE API 复核 + 真机探针 + 旧产物清理 → 真机验证补齐 + 1.2.1 出包）。`INDEX.md` 第三节「计划中」已清空；`verify_all.py` 18 项全绿、`sync_dev.py` 显示 engine 与源码完全一致。剩余待办：**A / B 场景与 ② 的 2–4 步真机验证**（① 对照组、②-1、③ 目标分支、渲染后页面还原均已通过，见 `03_文档\reference\reference-tests.md`）；**安装包的下载部署与覆盖升级未跑**（静默装 / 卸闭环已于 2026-11-06 08:29 验证通过）。旧构建产物（1006 文件 / 33 MB）与 5 个旧安装包已于 2026-11-06 **彻底删除**（删前 MD5 逐条校验相符，合计释放约 92.6 MB，本机已无可回滚副本）。
-
-| 需求 | 去哪里 |
+| 能力 | 说明 |
 |---|---|
-| 用户操作 | `03_文档\使用说明.txt`（随安装包分发，`.iss` 直接引用，**不得改名或迁移**） |
-| 变更历史 | `03_文档\CHANGELOG.md` |
-| 架构 / 引擎 / 界面 / 时间线 / 安装器设计 | `03_文档\design\design-*.md` |
-| 改代码、同步、防漂移 | `03_文档\guides\guide-dev-workflow.md` |
-| 文档维护 / 防腐化机制 / 巡检规则 | `03_文档\guides\guide-doc-maintenance.md` |
-| 提交前自动巡检（只读） | 项目根 `check_docs.py`，命令 `py -3.12 check_docs.py --strict --gates` |
-| 安装 / 卸载 / 升级 | `03_文档\guides\guide-install.md` |
-| 出包与发布（严格按序） | `03_文档\guides\guide-release.md` |
-| 故障处置 | `03_文档\guides\guide-troubleshoot.md` |
-| 模块职责、Resolve API、测试、已知限制、安装器坑 | `03_文档\reference\reference-*.md` |
-| 逐版安装包参数（大小 / MD5 / 验证状态） | `03_文档\reference\reference-release-notes.md` |
-| 架构决策（红线、放弃 R3、版本规则） | `03_文档\adr\adr-*.md` |
-| 模板与规范 | `03_文档\_TEMPLATE.md` |
-| 改前快照 | `03_文档\archive\README-20261105.md`（重写前原文 35,620 字节；文首 4 行为归档标注，去掉即可逐字节还原） |
-| 归档清单与还原方法 | `03_文档\archive\README.md`（8 件归档件 + 反向 mv 命令） |
+| 离线识别 | Qwen3-ASR 本机推理，音频不离开机器 |
+| 词级对齐 | ForcedAligner 提供词级时间戳，字幕边界更贴口型 |
+| 原地落轨 | 字幕直接铺在当前时间线的字幕轨，视频不动、不新建时间线 |
+| 字幕编辑 | 表格内改字、查找替换、多选删除、最多 50 步撤销 |
+| 视频粗剪 | 删掉字幕行 → 写回 → 按删除区间切掉对应画面 |
+| 断点续跑 | 同一素材再次识别会复用上次分段，只补没跑完的 |
+| 纠错 / 热词 | 自定义纠错词表；jieba 统计高频词并可点击定位 |
 
-## 目录结构（2026-11-05 实测）
+## 环境要求
+
+- Windows 10 / 11（x64）
+- DaVinci Resolve 21.1 及以上（依赖其脚本 API）
+- Resolve 首选项 → 系统 → 常规 → **外部脚本使用** = 本地 或 网络
+- 磁盘：安装后运行环境 + 模型约 3.4~6 GB；有 NVIDIA 显卡选 GPU 版再 +2.5 GB
+- 运行期 Python 3.12 与模型由安装器自动部署，用户无需自备
+
+## 安装（普通用户）
+
+1. 到 [Releases](../../releases) 下载最新的 `AsrSubs安装器.exe`；
+2. 双击运行 → 选安装位置 → 下一步；
+3. 安装器自动下载运行环境与模型（3.4~6 GB，取决于 CPU / GPU 版本）；
+4. 装完自动拉起部署向导；完成后在 Resolve 里 `工作区 → 脚本 → AsrSubs → AsrSubs` 打开。
+
+菜单里没有 AsrSubs 就退出 Resolve 重开。详细操作见 [`docs/使用说明.txt`](docs/使用说明.txt)。
+
+## 从源码开始（开发者）
 
 ```
-D:\插件\AsrSubs_整合_20261031\
-├─ 01_源码\                 规范源码：AsrSubs.lua（7,521 行）+ 16 个 .py + 配置 + tools\
-│   ├─ version.txt          版本号唯一来源（1.2.0）
-│   └─ tools\               构建 / 校验 / 测试 / 同步脚本
-├─ 02_构建与安装器\          AsrSubs.iss、installer.py、payload\、build.bat
-│   └─ dist\                PyInstaller 与 Inno Setup 产物（可再生成）
-├─ 03_文档\                 文档体系（见 INDEX.md）
-│   ├─ 使用说明.txt          用户手册（原位，三处脚本引用）
-│   ├─ INDEX.md  CHANGELOG.md  _TEMPLATE.md
-│   ├─ design\  guides\  reference\  adr\     Active 文档 21 篇
-│   └─ archive\                 8 件已废弃原件（含 2 张 PNG），见 INDEX.md 第二节
-├─ 04_安装包\                v1.2.1 成品 + 上一版 v1.2.0 + README_说明.txt
-├─ README.md                 本文件
-├─ NOTICE.md                 致谢与技术来源（第 5 / 6 / 7 批修订）
-├─ sync_dev.py               开发目录同步 / 巡检工具
-├─ check_docs.py             文档防腐化巡检（只读，默认零外部命令）
-└─ _旧构建_1.2.0_20261106\         1.2.0 的 dist 构建目录
+AsrSubs/
+├── src/                    唯一源码（Lua 单文件 + Python 引擎）
+│   ├── AsrSubs.lua         Fusion 界面，单文件制，唯一源码
+│   ├── *.py                引擎：识别 / 落轨 / 粗剪 / 导出 / 诊断
+│   ├── models.lua|txt      模型清单与默认选择
+│   ├── paths.lua|json      运行期路径约定
+│   ├── version.txt         版本号唯一来源
+│   └── tools/              构建闸门与测试套件（46 个脚本）
+├── installer/              安装器工程
+│   ├── AsrSubs.iss         Inno Setup 脚本
+│   ├── installer.py        安装核心（tkinter GUI，PyInstaller 打包）
+│   ├── build.bat           一键出包（校验 → PyInstaller → Inno）
+│   └── payload/            安装载荷（构建产物，不入库，见下）
+├── docs/                   全部文档（INDEX.md 是唯一总表）
+│   ├── INDEX.md            文档总表：逐篇标注路径 / 状态 / 适用版本
+│   ├── CHANGELOG.md        逐版变更
+│   ├── adr/                架构决策（红线、放弃 R3、版本规则）
+│   ├── design/             架构 / 引擎 / 界面 / 时间线 / 安装器设计
+│   ├── guides/             开发工作流、出包、安装、故障处置
+│   ├── reference/          模块清单、Resolve API 事实、测试真值、已知坑
+│   └── archive/            已归档件（仅供溯源）
+└── tools/                  仓库维护脚本
+    ├── check_docs.py       文档防腐化巡检（只读）
+    └── sync_dev.py         开发目录 ↔ engine 漂移检查与回灌
 ```
 
-
-
-## 常用命令（可执行）
-
-构建类在 `01_源码\` 下执行；同步 / 巡检在项目根执行。本机 `D:\AsrSubs\runtime\Scripts\python.exe` **缺 tkinter**，打包须用 `py -3.12`（3.12.9 + PyInstaller 6.22.3 + tkinter 8.6）。
+### 三道构建闸门（提交前必跑）
 
 ```bat
-:: 一键验收
-py -3.12 tools\verify_all.py
-:: 版本号是否同步（只读）
-py -3.12 tools\sync_version.py --check
-:: payload 是否与源码一致（只读）
-py -3.12 tools\sync_payload.py --check
-:: 改完 version.txt 后注入 5 处
-py -3.12 tools\sync_version.py
-:: 源码同步进安装包载荷（打包前必做）
-py -3.12 tools\sync_payload.py
+py -3.12 src\tools\build_lua.py          :: Lua 单文件体检
+py -3.12 src\tools\sync_version.py --check   :: 五处版本号一致
+py -3.12 src\tools\sync_payload.py --check   :: payload 与源码逐字节一致
+py -3.12 tools\check_docs.py --strict --gates  :: 文档巡检 + 上述三闸门
 ```
+
+### 打安装包
 
 ```bat
-:: 只读巡检：engine ↔ 01_源码 差异 + 版本一致 + payload MD5
-py -3.12 sync_dev.py
-:: 回灌已测代码（--deploy 会先回灌，可能覆盖 01_源码 的改动，慎跑）
-py -3.12 sync_dev.py --sync
+py -3.12 src\tools\sync_payload.py    :: 首次克隆后必须先生成 payload
+installer\build.bat                   :: 需要 Python 3.12（含 tkinter）+ Inno Setup 6
 ```
 
-**改版本号只有一步链**：编辑 `version.txt` → `sync_version.py` → `sync_payload.py`（必要时 `sync_dev.py --deploy`）。
+产物：`installer\dist\AsrSubs安装器.exe`。
 
-## 安装后目录与两条硬约束
+> `installer\payload\` 与 `installer\安装核心.spec` 都是构建产物，已被 `.gitignore` 排除。
+> 克隆后第一次构建前必须跑 `sync_payload.py` 生成 payload，否则 PyInstaller 会打进空载荷。
+> `payload\get-pip.py` 是构建时联网获取的上游引导脚本，同样不入库。
 
-安装器默认装到 `D:\AsrSubs`，向导可改任意本地固定盘 / 目录。两条约束缺一不可：
+更多细节见 [`docs/guides/guide-dev-workflow.md`](docs/guides/guide-dev-workflow.md) 与
+[`docs/guides/guide-release.md`](docs/guides/guide-release.md)。
 
-1. **路径必须纯 ASCII** —— Lua 的 `io.open` / `os.execute` 走 ANSI，中文根目录会导致「界面能开、一跑就超时」。
-2. **必须是本地固定磁盘** —— U 盘或网络盘不可用。
+## 文档
 
-| 位置 | 内容 |
+文档以中文为主，唯一入口是 [`docs/INDEX.md`](docs/INDEX.md)：逐篇标注路径、状态与
+「文件是否已存在」，请按总表找资料，不要凭旧文档名猜路径。
+
+| 想知道 | 去哪 |
 |---|---|
-| `<base>\_setup\` | 安装器本体（PyInstaller onedir） |
-| `<base>\engine\` | 引擎 `.py` + `AsrSubs.lua` + `render_to_wav.xml` + 配置 |
-| `<base>\engine\rt\` | 运行期文件邮箱（`args` / `status` / `hb` / `cmd` / `cut` / `env.lua`） |
-| `<base>\runtime\Scripts\python.exe` | Python 3.12 + torch |
-| `<base>\models\` | `Qwen3-ASR-0.6B-hf\` + `Qwen3-ForcedAligner-0.6B-hf\`（必须直接在一层） |
-| `<base>\data\output\` | **字幕产物，卸载不删** |
-| `<base>\data\logs\` / `data\cache\` | 日志 / 断点续跑缓存 |
-| `<base>\docs\` | 使用说明 |
-| `%ProgramData%\…\Scripts\Utility\AsrSubs\AsrSubs.lua` | Resolve 菜单实际加载的那份 |
+| 怎么用 | [`docs/使用说明.txt`](docs/使用说明.txt) |
+| 每个版本改了什么 | [`docs/CHANGELOG.md`](docs/CHANGELOG.md) |
+| 架构 / 引擎 / 界面 / 时间线设计 | `docs/design/` |
+| 改代码、同步、防漂移 | [`docs/guides/guide-dev-workflow.md`](docs/guides/guide-dev-workflow.md) |
+| 出包与发布 | [`docs/guides/guide-release.md`](docs/guides/guide-release.md) |
+| 故障处置 | [`docs/guides/guide-troubleshoot.md`](docs/guides/guide-troubleshoot.md) |
+| Resolve API 事实与已知坑 | `docs/reference/` |
+| 架构红线与决策记录 | `docs/adr/` |
 
-**菜单只写一处**（`%ProgramData%\…\Utility\AsrSubs\`）：三个脚本根目录 Resolve 都会扫，多写会出现两个同名菜单项。
+## 已知限制
 
-## 已知限制（摘要）
+- 仅 Windows；仅在 DaVinci Resolve 21.1 上验证过。
+- 落轨后 Resolve 会合并过短 / 同帧 / 重叠的字幕条目，实际轨上条数可能少于 SRT 行数。
+- 粗剪必须先「字幕更新」写回才能执行；切口前后各留 0.10 秒，间隔小于 0.30 秒的相邻段会合并。
+- 1.7B 模型显存占用明显更高，需要更多显存。
+- 完整清单见 [`docs/reference/reference-limitations.md`](docs/reference/reference-limitations.md)。
 
-完整清单见 `03_文档\reference\reference-limitations.md`（含 v1.2.0 待真机验证三项）。高频几条：安装包本体约 12 MB，运行环境与模型装完在线下载（3.4~6 GB），断网机器须先备好 `engine` + `models`；跨窗上下文 `CTX_CHARS = 0`；撤销仅一级；粗剪重建的片段不带转场 / Fusion 特效 / 调色节点。
+## 许可与致谢
 
+- 本项目以 **GNU General Public License v2.0** 发布，全文见 [`LICENSE`](LICENSE)。
+- 运行时依赖（CPython、PyTorch、transformers、Qwen3-ASR、ffmpeg）各自按其原许可证分发，
+  本仓库不收录其源码或二进制，安装阶段由安装器联网下载。清单与下载来源见 [`NOTICE.md`](NOTICE.md)。
+
+## 免责声明
+
+本项目为个人开发的第三方脚本，与 Blackmagic Design 无任何隶属或背书关系。
+DaVinci Resolve / Fusion 是 Blackmagic Design Pty. Ltd. 的商标。
+使用前请自行备份工程与素材。

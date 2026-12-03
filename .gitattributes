@@ -1,0 +1,22 @@
+# 统一换行：仓库内一律 LF，Windows 批处理保留 CRLF
+* text=auto eol=lf
+
+*.bat   text eol=crlf
+*.ps1   text eol=crlf
+
+# 二进制
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.exe   binary
+*.dll   binary
+*.zip   binary
+*.pt    binary
+*.pth   binary
+
+# 语言统计：让 GitHub 正确识别
+*.lua   linguist-language=Lua
+*.py    linguist-language=Python
+
+# 归档件按文档计，不参与代码统计
+docs/archive/* linguist-documentation
